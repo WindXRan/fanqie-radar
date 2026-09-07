@@ -27,6 +27,7 @@ from pathlib import Path
 from . import schema as S
 from . import scoring as SC
 from . import analysis as AN
+from . import drama as DR
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "fanqie-radar", "version": "0.2.0"}
@@ -123,6 +124,33 @@ def t_stats() -> dict:
     return S.stats()
 
 
+# ── 红果短剧域（drama）──
+
+_DRAMA_FIELDS = ("name", "series_id", "rank", "heat", "raw_heat",
+                 "board", "board_label", "date", "source_file")
+
+
+def _drama_project(r: dict) -> dict:
+    return {k: r.get(k) for k in _DRAMA_FIELDS}
+
+
+def t_drama_ranks(board: str = "", top: int = 20) -> dict:
+    """最新红果短剧榜（board 过滤）。"""
+    rows = DR.all_books(board, top=None)
+    return {"available": bool(rows), "count": len(rows),
+            "items": [_drama_project(r) for r in rows[:top]]}
+
+
+def t_drama_find(query: str, limit: int = 20) -> dict:
+    rows = DR.find(query, limit=limit)
+    return {"available": True, "count": len(rows),
+            "items": [_drama_project(r) for r in rows]}
+
+
+def t_drama_stats() -> dict:
+    return DR.stats()
+
+
 # ── MCP 协议层 ──
 
 TOOLS = [
@@ -211,6 +239,36 @@ TOOLS = [
         "description": "数据概览：快照数量、书目总数、book_id 覆盖率、被探测到的数据目录。",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "hongguo_ranks",
+        "description": "读取最新红果短剧榜（热播/AI/漫画/真人四榜）。返回剧名、series_id、热度。数据来自本地快照（fanqie_drama_ranks_*.json），可用 `python -m fanqie_index.drama --scrape` 采集。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "board": {"type": "string",
+                          "enum": ["", "hot-drama", "hot-ai-drama", "hot-comic-drama", "hot-real-drama"],
+                          "description": "榜单（空=全部）", "default": ""},
+                "top": {"type": "integer", "description": "返回条数", "default": 20},
+            },
+        },
+    },
+    {
+        "name": "hongguo_find",
+        "description": "跨全部红果短剧快照按剧名模糊查找，返回 series_id 与热度。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "剧名关键词"},
+                "limit": {"type": "integer", "description": "返回条数", "default": 20},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "hongguo_stats",
+        "description": "红果短剧数据概览：快照数量、剧集总数（series_id 去重）、各榜条数、最新快照日期。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 _DISPATCH = {
@@ -228,6 +286,9 @@ _DISPATCH = {
     "fanqie_hotwords": lambda a: t_hotwords(a.get("channel", "female"), a.get("rank", "read"),
                                            int(a.get("top", 20))),
     "fanqie_stats": lambda a: t_stats(),
+    "hongguo_ranks": lambda a: t_drama_ranks(a.get("board", ""), int(a.get("top", 20))),
+    "hongguo_find": lambda a: t_drama_find(a.get("query", ""), int(a.get("limit", 20))),
+    "hongguo_stats": lambda a: t_drama_stats(),
 }
 
 

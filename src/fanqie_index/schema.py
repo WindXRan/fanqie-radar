@@ -63,6 +63,11 @@ def parse_reads(s) -> int:
     return int(v)
 
 
+def _has_tomato(f: Path) -> bool:
+    """番茄域快照过滤：排除红果短剧（drama 域，另由 drama.py 处理，勿污染番茄读取）。"""
+    return not f.name.startswith("fanqie_drama_ranks_")
+
+
 def data_dirs() -> list[Path]:
     """快照目录探测序（首个含 fanqie_*_ranks_*.json 者生效，可 env 覆盖）。
 
@@ -80,8 +85,9 @@ def data_dirs() -> list[Path]:
     dirs = [Path(d) for d in (single,) if d]
     dirs.append(Path.cwd() / "data")
     dirs.append(pkg)
-    # 只认真有快照的目录（空的 ./data 不挡包内兜底）
-    has_snap = [d for d in dirs if d.is_dir() and any(d.glob("fanqie_*_ranks_*.json"))]
+    # 只认真有快照的目录（空的 ./data 不挡包内兜底）；红果 drama 快照不算番茄快照
+    has_snap = [d for d in dirs if d.is_dir()
+                and any(_has_tomato(f) for f in d.glob("fanqie_*_ranks_*.json"))]
     return has_snap or [pkg]
 
 
@@ -92,6 +98,8 @@ def snapshot_files(dirs: list[Path] | None = None) -> list[Path]:
         if not d.is_dir():
             continue
         for f in sorted(d.glob("fanqie_*_ranks_*.json")):
+            if not _has_tomato(f):
+                continue
             key = f.name
             if key in seen:
                 continue
@@ -134,6 +142,7 @@ def normalize_book(b: dict, meta: dict, idx: int, category: str = "") -> dict:
         "author": (b.get("author") or "").strip(),
         "category": cat.strip(),
         "reads": reads,
+        "rank_score": b.get("rank_score"),
         "reads_raw": (b.get("reads") or "") if isinstance(b.get("reads"), str) else "",
         "status": (b.get("status") or "").strip(),
         "chapters": int(b.get("chapters") or 0) or 0,
@@ -221,6 +230,12 @@ def find(query: str, limit: int = 20,
                     best[key] = b
     rows = sorted(best.values(), key=lambda b: -int(b["date"] or 0))
     return rows[:max(1, min(int(limit), 100))]
+
+
+def to_download(book: dict) -> dict:
+    """归一化书目 → 下载器参数（供给链正确逻辑：指数拿 id → fangcun_download fetch --id 直下）。"""
+    return {"id": str(book.get("book_id") or "").strip(),
+            "name": str(book.get("title") or "").strip()}
 
 
 def stats(dirs: list[Path] | None = None) -> dict:
